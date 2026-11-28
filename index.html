@@ -291,6 +291,13 @@
     align-items: start;
   }
 
+  .settings-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+
   .pos-filters {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 185px;
@@ -836,7 +843,7 @@
     .main-wrapper { margin-left: 0; width: 100%; }
     .mobile-topbar { display: flex; }
     .kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .pos-layout { grid-template-columns: 1fr; }
+    .pos-layout, .settings-layout { grid-template-columns: 1fr; }
     .form-grid-4, .form-grid-3, .calc-strip { grid-template-columns: 1fr; }
   }
 
@@ -1417,44 +1424,50 @@
         </div>
       </div>
 
-      <!-- VIEW 8: SHOP SETTINGS -->
+      <!-- VIEW 8: SHOP SETTINGS WITH LIVE 80MM VOUCHER PREVIEW -->
       <div class="view-pane" id="settingsView">
-        <div class="card" style="max-width:650px;">
-          <div class="card-header">
-            <div>
-              <div class="card-title">Pharmacy Receipt & Alert Settings</div>
-              <div class="card-subtitle">Configure 80mm thermal receipt details and email address for low-inventory notifications</div>
+        <div class="settings-layout">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <div class="card-title">Pharmacy Receipt Settings</div>
+                <div class="card-subtitle">Configure 80mm thermal receipt header and footer details. Low stock and daily 10:00 AM expiry alerts are sent automatically to the app owner email.</div>
+              </div>
             </div>
-          </div>
 
-          <div class="form-grid-2">
-            <div>
-              <label class="form-label">Pharmacy / Shop Name</label>
-              <input type="text" id="setShopName" class="input-field">
+            <div class="form-grid-2">
+              <div>
+                <label class="form-label">Pharmacy / Shop Name</label>
+                <input type="text" id="setShopName" class="input-field">
+              </div>
+              <div>
+                <label class="form-label">Contact Phone</label>
+                <input type="text" id="setShopPhone" class="input-field">
+              </div>
             </div>
-            <div>
-              <label class="form-label">Contact Phone</label>
-              <input type="text" id="setShopPhone" class="input-field">
-            </div>
-          </div>
 
-          <div class="form-grid-2">
-            <div>
+            <div style="margin-bottom:14px;">
               <label class="form-label">Shop Address</label>
               <input type="text" id="setShopAddress" class="input-field">
             </div>
-            <div>
-              <label class="form-label">Low Stock Alert Email *</label>
-              <input type="email" id="setAlertEmail" class="input-field" placeholder="e.g., pharmacy@gmail.com">
+
+            <div style="margin-bottom:16px;">
+              <label class="form-label">80mm Receipt Footer Note</label>
+              <input type="text" id="setShopFooter" class="input-field">
             </div>
+
+            <button type="button" class="btn btn-primary" id="saveSettingsBtn">Save Settings</button>
           </div>
 
-          <div style="margin-bottom:16px;">
-            <label class="form-label">80mm Receipt Footer Note</label>
-            <input type="text" id="setShopFooter" class="input-field">
+          <div class="card">
+            <div class="card-header" style="margin-bottom:12px;">
+              <div>
+                <div class="card-title">Live 80mm Voucher Preview</div>
+                <div class="card-subtitle">Updates automatically as you edit shop details</div>
+              </div>
+            </div>
+            <div class="thermal-preview-box" id="settingsVoucherPreview" style="margin-bottom:0;"></div>
           </div>
-
-          <button type="button" class="btn btn-primary" id="saveSettingsBtn">Save Settings</button>
         </div>
       </div>
     </div>
@@ -1493,7 +1506,7 @@
 
 <script>
 (function() {
-  const CACHE_KEY = "medicare_pos_ias_cache_v10";
+  const CACHE_KEY = "medicare_pos_ias_cache_v12";
   const PAGE_SIZE = 15;
 
   let appState = {
@@ -1507,8 +1520,7 @@
       shopName: "MediCare Model Pharmacy",
       shopPhone: "+880 1711-000000",
       shopAddress: "Dhaka, Bangladesh",
-      shopFooter: "Thank you for your visit.",
-      alertEmail: ""
+      shopFooter: "Thank you for your visit."
     }
   };
 
@@ -1603,6 +1615,7 @@
   document.addEventListener("DOMContentLoaded", function() {
     bindStaticEvents();
     updateCatalogMinStockPreview();
+    renderSettingsLivePreview();
     loadFromSmartCache();
   });
 
@@ -1730,6 +1743,11 @@
     document.getElementById("ledToDate").addEventListener("change", function() { ledgerPage = 1; renderLedgerTable(); });
     document.getElementById("ledTypeFilter").addEventListener("change", function() { ledgerPage = 1; renderLedgerTable(); });
     document.getElementById("exportCsvBtn").addEventListener("click", exportLedgerCSV);
+
+    document.getElementById("setShopName").addEventListener("input", renderSettingsLivePreview);
+    document.getElementById("setShopPhone").addEventListener("input", renderSettingsLivePreview);
+    document.getElementById("setShopAddress").addEventListener("input", renderSettingsLivePreview);
+    document.getElementById("setShopFooter").addEventListener("input", renderSettingsLivePreview);
     document.getElementById("saveSettingsBtn").addEventListener("click", submitSettings);
 
     document.getElementById("printReceiptBtn").addEventListener("click", function() {
@@ -1971,7 +1989,7 @@
     }
 
     filtered.forEach(function(med) {
-      const medBatches = appState.batches.filter(function(b) { return b.medId === med.id && b.remainingQty > 0; });
+      const medBatches = appState.batches.filter(function(b) { return Number(b.medId) === Number(med.id) && b.remainingQty > 0; });
       const totalStock = medBatches.reduce(function(sum, b) { return sum + b.remainingQty; }, 0);
       const minStock = Math.max(0, Number(med.minStock) || 0);
       const isLowStock = minStock > 0 && totalStock > 0 && totalStock <= minStock;
@@ -2036,14 +2054,14 @@
 
   function getAvailableStockForMed(medId) {
     let stock = appState.batches
-      .filter(function(b) { return b.medId === medId && b.remainingQty > 0; })
+      .filter(function(b) { return Number(b.medId) === Number(medId) && b.remainingQty > 0; })
       .reduce(function(s, b) { return s + b.remainingQty; }, 0);
 
     if (editInvoiceNo) {
       const orig = appState.sales.find(function(s) { return s.invoiceNo === editInvoiceNo; });
       if (orig) {
         (orig.items || []).forEach(function(item) {
-          if (item.medId === medId) {
+          if (Number(item.medId) === Number(medId)) {
             stock += Number(item.baseQty || item.qty) || 0;
           }
         });
@@ -2054,12 +2072,12 @@
 
   function getCartTotalBaseQtyForMed(medId) {
     return cart.reduce(function(sum, row) {
-      return row.medId === medId ? sum + row.baseQty : sum;
+      return Number(row.medId) === Number(medId) ? sum + row.baseQty : sum;
     }, 0);
   }
 
   function addToCart(medId, forceNewLine) {
-    const med = appState.catalog.find(function(m) { return m.id === medId; });
+    const med = appState.catalog.find(function(m) { return Number(m.id) === Number(medId); });
     if (!med) return;
     const avail = getAvailableStockForMed(medId);
     const alreadyInCart = getCartTotalBaseQtyForMed(medId);
@@ -2070,7 +2088,7 @@
     }
 
     if (!forceNewLine) {
-      const existing = cart.find(function(c) { return c.medId === medId && c.unitType === "pcs"; });
+      const existing = cart.find(function(c) { return Number(c.medId) === Number(medId) && c.unitType === "pcs"; });
       if (existing) {
         existing.displayQty += 1;
         existing.baseQty = existing.displayQty * existing.multiplier;
@@ -2097,7 +2115,7 @@
   function changeCartRowUnit(rowIdx, newUnitType) {
     const row = cart[rowIdx];
     if (!row) return;
-    const med = appState.catalog.find(function(m) { return m.id === row.medId; });
+    const med = appState.catalog.find(function(m) { return Number(m.id) === Number(row.medId); });
     if (!med) return;
 
     const newMult = getUnitMultiplier(med, newUnitType);
@@ -2180,7 +2198,7 @@
 
   function simulateFifoCost(medId, baseQty) {
     const batches = appState.batches
-      .filter(function(b) { return b.medId === medId && b.remainingQty > 0; })
+      .filter(function(b) { return Number(b.medId) === Number(medId) && b.remainingQty > 0; })
       .map(function(b) { return Object.assign({}, b); })
       .sort(function(a, b) { return a.date.localeCompare(b.date) || a.batchNo.localeCompare(b.batchNo); });
 
@@ -2259,7 +2277,7 @@
     const expiredMeds = [];
 
     cart.forEach(function(item, idx) {
-      const med = appState.catalog.find(function(m) { return m.id === item.medId; }) || { pcsPerStrip: 1, stripsPerBox: 1 };
+      const med = appState.catalog.find(function(m) { return Number(m.id) === Number(item.medId); }) || { pcsPerStrip: 1, stripsPerBox: 1 };
       const pps = Math.max(1, Number(med.pcsPerStrip) || 1);
       const spb = Math.max(1, Number(med.stripsPerBox) || 1);
       const isBottle = pps === 1 && spb === 1;
@@ -2381,12 +2399,10 @@
     }
   }
 
-  function open80mmReceiptModal(inv) {
-    const s = appState.settings;
-    const box = document.getElementById("thermalReceiptContent");
-    clearNode(box);
+  function buildThermalReceiptDOM(container, s, inv) {
+    clearNode(container);
 
-    box.appendChild(el("div", { className: "thermal-header" }, [
+    container.appendChild(el("div", { className: "thermal-header" }, [
       el("h3", { textContent: s.shopName || "MediCare Pharmacy" }),
       el("div", { textContent: s.shopAddress || "" }),
       el("div", { textContent: "Tel: " + (s.shopPhone || "") })
@@ -2400,7 +2416,7 @@
     if (inv.customerName) custLines.push("Customer: " + inv.customerName);
     if (inv.customerPhone) custLines.push("Phone: " + inv.customerPhone);
     if (custLines.length) metaNodes.push(el("div", { textContent: custLines.join(" | ") }));
-    box.appendChild(el("div", { className: "thermal-meta" }, metaNodes));
+    container.appendChild(el("div", { className: "thermal-meta" }, metaNodes));
 
     const tbody = el("tbody");
     (inv.items || []).forEach(function(it) {
@@ -2415,7 +2431,7 @@
       ]));
     });
 
-    box.appendChild(el("table", { className: "thermal-table" }, [
+    container.appendChild(el("table", { className: "thermal-table" }, [
       el("thead", null, el("tr", null, [
         el("th", { textContent: "Item" }),
         el("th", { style: "text-align:center;", textContent: "Qty" }),
@@ -2429,7 +2445,7 @@
     const cashRec = inv.cashReceived !== undefined ? Number(inv.cashReceived) : gTotal;
     const changeAmt = inv.changeAmount !== undefined ? Number(inv.changeAmount) : Math.max(0, cashRec - gTotal);
 
-    box.appendChild(el("div", { className: "thermal-totals" }, [
+    container.appendChild(el("div", { className: "thermal-totals" }, [
       el("div", { className: "thermal-row" }, [
         el("span", { textContent: "Subtotal:" }),
         el("span", { textContent: Number(inv.subtotal).toFixed(2) + " TK" })
@@ -2452,12 +2468,47 @@
       ])
     ]));
 
-    box.appendChild(el("div", {
+    container.appendChild(el("div", {
       className: "thermal-footer",
       textContent: s.shopFooter || "Thank you for your visit."
     }));
+  }
 
+  function open80mmReceiptModal(inv) {
+    const box = document.getElementById("thermalReceiptContent");
+    buildThermalReceiptDOM(box, appState.settings, inv);
     document.getElementById("receiptModal").classList.add("open");
+  }
+
+  function renderSettingsLivePreview() {
+    const previewBox = document.getElementById("settingsVoucherPreview");
+    if (!previewBox) return;
+
+    const liveSettings = {
+      shopName: document.getElementById("setShopName").value.trim() || "MediCare Model Pharmacy",
+      shopAddress: document.getElementById("setShopAddress").value.trim() || "Dhaka, Bangladesh",
+      shopPhone: document.getElementById("setShopPhone").value.trim() || "+880 1711-000000",
+      shopFooter: document.getElementById("setShopFooter").value.trim() || "Thank you for your visit."
+    };
+
+    const sampleInvoice = {
+      invoiceNo: "INV-2026-0001",
+      date: getTodayStr(),
+      time: "10:30 AM",
+      customerName: "Sample Customer",
+      customerPhone: "01700-000000",
+      subtotal: 140.00,
+      discount: 10.00,
+      grandTotal: 130.00,
+      cashReceived: 150.00,
+      changeAmount: 20.00,
+      items: [
+        { name: "Ace 500 mg", displayQty: 1, unitLabel: "Strip", unitSellPrice: 12.00, lineTotal: 12.00 },
+        { name: "Seclo 20 mg", displayQty: 2, unitLabel: "Strip", unitSellPrice: 64.00, lineTotal: 128.00 }
+      ]
+    };
+
+    buildThermalReceiptDOM(previewBox, liveSettings, sampleInvoice);
   }
 
   function renderSalesTable() {
@@ -2661,7 +2712,7 @@
   }
 
   function selectPurchaseMedicine(medId) {
-    const med = appState.catalog.find(function(m) { return m.id === medId; });
+    const med = appState.catalog.find(function(m) { return Number(m.id) === Number(medId); });
     if (!med) return;
     selectedMedForPurchase = med;
     document.getElementById("purCompany").value = med.company;
@@ -2869,7 +2920,7 @@
     if (!b) return;
 
     editPurchaseBatchNo = b.batchNo;
-    selectedMedForPurchase = appState.catalog.find(function(c) { return c.id === b.medId; }) || null;
+    selectedMedForPurchase = appState.catalog.find(function(c) { return Number(c.id) === Number(b.medId); }) || null;
     document.getElementById("purchaseFormTitle").textContent = "Edit Batch (Base Pcs): " + b.batchNo;
     document.getElementById("cancelPurchaseEditBtn").style.display = "inline-flex";
     document.getElementById("purCompany").value = b.company;
@@ -2908,7 +2959,7 @@
     clearNode(tbody);
 
     res.slice.forEach(function(m) {
-      const medBatches = appState.batches.filter(function(b) { return b.medId === m.id && b.remainingQty > 0; });
+      const medBatches = appState.batches.filter(function(b) { return Number(b.medId) === Number(m.id) && b.remainingQty > 0; });
       const stock = medBatches.reduce(function(s, b) { return s + b.remainingQty; }, 0);
       const latestBatch = medBatches[medBatches.length - 1];
       const netCost = latestBatch ? latestBatch.netUnitCost : 0;
@@ -3120,7 +3171,7 @@
   }
 
   function startEditCatalog(id) {
-    const m = appState.catalog.find(function(c) { return c.id === id; });
+    const m = appState.catalog.find(function(c) { return Number(c.id) === Number(id); });
     if (!m) return;
     editCatalogId = m.id;
     uploadedBase64Img = m.img && m.img.startsWith("data:") ? m.img : "";
@@ -3185,7 +3236,7 @@
       const minStock = Math.max(0, Number(m.minStock) || 0);
 
       const curStock = appState.batches
-        .filter(function(b) { return b.medId === m.id && b.remainingQty > 0; })
+        .filter(function(b) { return Number(b.medId) === Number(m.id) && b.remainingQty > 0; })
         .reduce(function(sum, b) { return sum + b.remainingQty; }, 0);
 
       const isLow = minStock > 0 && curStock <= minStock;
@@ -3310,8 +3361,8 @@
     document.getElementById("setShopName").value = s.shopName || "";
     document.getElementById("setShopPhone").value = s.shopPhone || "";
     document.getElementById("setShopAddress").value = s.shopAddress || "";
-    document.getElementById("setAlertEmail").value = s.alertEmail || "";
     document.getElementById("setShopFooter").value = s.shopFooter || "";
+    renderSettingsLivePreview();
   }
 
   function submitSettings() {
@@ -3320,7 +3371,6 @@
       shopName: document.getElementById("setShopName").value.trim(),
       shopPhone: document.getElementById("setShopPhone").value.trim(),
       shopAddress: document.getElementById("setShopAddress").value.trim(),
-      alertEmail: document.getElementById("setAlertEmail").value.trim(),
       shopFooter: document.getElementById("setShopFooter").value.trim()
     };
 
